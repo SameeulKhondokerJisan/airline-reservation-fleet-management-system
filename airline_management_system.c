@@ -1,8 +1,82 @@
 #include <stdio.h>
+#include <limits.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <math.h>
+
+
+/* ===================== INPUT HELPERS ===================== */
+/* Every read takes one whole line, so a wrong entry cannot leave text behind for the next prompt.
+   A line longer than the field is refused and asked for again, never cut short and saved.
+   Windows line endings (\r\n) are accepted. At the end of input (Ctrl+D, or a closed pipe)
+   the program exits instead of looping. */
+
+static void read_line(char *buf, size_t size) {
+    for (;;) {
+        if (!fgets(buf, (int)size, stdin)) {
+            printf("\n");
+            exit(EXIT_SUCCESS);
+        }
+        size_t len = strcspn(buf, "\n");
+        int too_long = 0;
+        if (buf[len] == '\n') {
+            buf[len] = '\0';
+        } else {
+            /* The buffer filled up: the line fits only if its end comes next. */
+            int c = getchar();
+            if (c == '\r') {
+                c = getchar();
+            }
+            if (c != '\n' && c != EOF) {
+                too_long = 1;
+                while ((c = getchar()) != '\n' && c != EOF) {
+                }
+            }
+        }
+        len = strlen(buf);
+        if (len > 0 && buf[len - 1] == '\r') {
+            buf[len - 1] = '\0';
+        }
+        if (!too_long) {
+            return;
+        }
+        printf("Too long (at most %lu characters). Try again: ", (unsigned long)(size - 1));
+    }
+}
+
+static void read_int(int *out) {
+    char buf[64];
+    for (;;) {
+        char *end;
+        read_line(buf, sizeof(buf));
+        errno = 0;
+        long v = strtol(buf, &end, 10);
+        while (*end == ' ' || *end == '\t') end++;
+        if (end != buf && *end == '\0' && errno == 0 && v >= INT_MIN && v <= INT_MAX) {
+            *out = (int)v;
+            return;
+        }
+        printf("Please enter a whole number: ");
+    }
+}
+
+static void read_float(float *out) {
+    char buf[64];
+    for (;;) {
+        char *end;
+        read_line(buf, sizeof(buf));
+        errno = 0;
+        float v = strtof(buf, &end);
+        while (*end == ' ' || *end == '\t') end++;
+        if (end != buf && *end == '\0' && errno == 0) {
+            *out = v;
+            return;
+        }
+        printf("Please enter a number: ");
+    }
+}
 
 /* =========================================================
    AIRLINE RESERVATION & FLEET MANAGEMENT SYSTEM
@@ -60,25 +134,33 @@ void logActivity(const char *msg) {
 
 /* ===================== AUTH ===================== */
 
-void initializeAdmin() {
+void initializeAdmin(void) {
     FILE *fp = fopen("airline_users.dat", "rb");
     if (fp) { fclose(fp); return; }
 
     fp = fopen("airline_users.dat", "wb");
+
+    if (!fp) {
+
+        perror("Cannot create airline_users.dat");
+
+        exit(EXIT_FAILURE);
+
+    }
     User admin = {1, "admin", hashPassword("admin123")};
     fwrite(&admin, sizeof(User), 1, fp);
     fclose(fp);
 }
 
-int login() {
+int login(void) {
     char username[30], password[30];
     unsigned long hash;
     User u;
 
     printf("Username: ");
-    scanf("%s", username);
+    read_line(username, sizeof(username));
     printf("Password: ");
-    scanf("%s", password);
+    read_line(password, sizeof(password));
 
     hash = hashPassword(password);
 
@@ -100,16 +182,16 @@ int login() {
 
 /* ===================== FLIGHT ===================== */
 
-void addFlight() {
+void addFlight(void) {
     FILE *fp = fopen("flights.dat", "ab");
     if (!fp) return;
 
     Flight f;
-    printf("Flight ID: "); scanf("%d", &f.flight_id);
-    printf("Origin: "); scanf(" %[^\n]", f.origin);
-    printf("Destination: "); scanf(" %[^\n]", f.destination);
-    printf("Total Seats: "); scanf("%d", &f.total_seats);
-    printf("Ticket Price: "); scanf("%f", &f.ticket_price);
+    printf("Flight ID: "); read_int(&f.flight_id);
+    printf("Origin: "); read_line(f.origin, sizeof(f.origin));
+    printf("Destination: "); read_line(f.destination, sizeof(f.destination));
+    printf("Total Seats: "); read_int(&f.total_seats);
+    printf("Ticket Price: "); read_float(&f.ticket_price);
 
     f.available_seats = f.total_seats;
 
@@ -118,7 +200,7 @@ void addFlight() {
     logActivity("Flight added.");
 }
 
-void viewFlights() {
+void viewFlights(void) {
     FILE *fp = fopen("flights.dat", "rb");
     if (!fp) return;
 
@@ -134,19 +216,24 @@ void viewFlights() {
 
 /* ===================== BOOKING ===================== */
 
-void bookFlight() {
+void bookFlight(void) {
     FILE *ffp = fopen("flights.dat", "rb+");
     FILE *bfp = fopen("bookings.dat", "ab");
-    if (!ffp || !bfp) return;
+    if (!ffp || !bfp) {
+        if (ffp) fclose(ffp);
+        if (bfp) fclose(bfp);
+        printf("Could not open the data files.\n");
+        return;
+    }
 
     int id, seats;
     Flight f;
 
-    printf("Flight ID: "); scanf("%d", &id);
+    printf("Flight ID: "); read_int(&id);
     printf("Passenger Name: ");
     char name[50];
-    scanf(" %[^\n]", name);
-    printf("Seats to Book: "); scanf("%d", &seats);
+    read_line(name, sizeof(name));
+    printf("Seats to Book: "); read_int(&seats);
 
     while (fread(&f, sizeof(Flight), 1, ffp)) {
         if (f.flight_id == id) {
@@ -158,10 +245,10 @@ void bookFlight() {
                 Booking b;
                 b.booking_id = rand() % 100000;
                 b.flight_id = id;
-                strcpy(b.passenger_name, name);
+                snprintf(b.passenger_name, sizeof(b.passenger_name), "%s", name);
                 b.seats_booked = seats;
                 b.total_fare = seats * f.ticket_price;
-                strcpy(b.timestamp, ctime(&(time_t){time(NULL)}));
+                snprintf(b.timestamp, sizeof(b.timestamp), "%s", ctime(&(time_t){time(NULL)}));
 
                 fwrite(&b, sizeof(Booking), 1, bfp);
                 printf("Booking successful. Total Fare: %.2f\n", b.total_fare);
@@ -179,15 +266,15 @@ void bookFlight() {
 
 /* ===================== AIRCRAFT ===================== */
 
-void addAircraft() {
+void addAircraft(void) {
     FILE *fp = fopen("aircrafts.dat", "ab");
     if (!fp) return;
 
     Aircraft a;
-    printf("Aircraft ID: "); scanf("%d", &a.aircraft_id);
-    printf("Model: "); scanf(" %[^\n]", a.model);
-    printf("Capacity: "); scanf("%d", &a.capacity);
-    printf("Maintenance Cost: "); scanf("%f", &a.maintenance_cost);
+    printf("Aircraft ID: "); read_int(&a.aircraft_id);
+    printf("Model: "); read_line(a.model, sizeof(a.model));
+    printf("Capacity: "); read_int(&a.capacity);
+    printf("Maintenance Cost: "); read_float(&a.maintenance_cost);
 
     fwrite(&a, sizeof(Aircraft), 1, fp);
     fclose(fp);
@@ -196,7 +283,7 @@ void addAircraft() {
 
 /* ===================== ANALYTICS ===================== */
 
-void revenueAnalytics() {
+void revenueAnalytics(void) {
     FILE *fp = fopen("bookings.dat", "rb");
     if (!fp) return;
 
@@ -236,7 +323,7 @@ void revenueAnalytics() {
 
 /* ===================== MAIN ===================== */
 
-int main() {
+int main(void) {
     initializeAdmin();
 
     printf("=== AIRLINE MANAGEMENT SYSTEM ===\n");
@@ -253,7 +340,7 @@ int main() {
         printf("5.Revenue Analytics\n");
         printf("6.Exit\n");
         printf("Choice: ");
-        scanf("%d", &choice);
+        read_int(&choice);
 
         switch (choice) {
             case 1: addFlight(); break;

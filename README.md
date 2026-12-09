@@ -1,5 +1,7 @@
 # Airline Reservation & Fleet Management System
 
+[![CI](https://github.com/SameeulKhondokerJisan/airline-reservation-fleet-management-system/actions/workflows/ci.yml/badge.svg)](https://github.com/SameeulKhondokerJisan/airline-reservation-fleet-management-system/actions/workflows/ci.yml)
+
 ## Overview
 The Airline Reservation & Fleet Management System is a console-based application written in C that simulates key airline operations such as flight management, passenger booking, aircraft tracking, and revenue analytics.
 
@@ -55,16 +57,19 @@ All important system operations are recorded in a log file including:
 | airline_users.dat | User authentication data |
 | airline_logs.txt | System activity logs |
 
-## Build and Run
+## Build and run
 
-Needs a C compiler (gcc or clang).
+Needs a C compiler (gcc or clang) and make.
 
 ```bash
-gcc airline_management_system.c -o airline_management_system -lm
+make            # builds ./airline_management_system with -std=c11 -Wall -Wextra -Wpedantic
 ./airline_management_system
+make test       # smoke test: wrong password, invalid menu input, normal exit, CRLF input, overlong entry
 ```
 
-On macOS, `-lm` is optional. The program creates its `.dat` data files and log file on first run.
+Without make: `gcc -std=c11 -O2 airline_management_system.c -o airline_management_system -lm`. The program creates its `.dat` data files and its log file on first run.
+
+Every entry is read as a whole line and checked, so typing a letter where a number is expected asks again instead of looping forever. An entry longer than its field is refused and asked for again instead of being cut short, and input with Windows line endings works. GitHub Actions builds the program with gcc and clang, with warnings treated as errors, and runs the smoke test on every push and pull request.
 
 ## Project Report
 
@@ -76,6 +81,8 @@ When the program runs for the first time, a default admin account is created.
 
 Username: admin  
 Password: admin123
+
+The password is stored as a djb2 hash, which is fine for a classroom exercise but not for real accounts; change the default password before using the program with real data.
 
 ## Program Menu
 
